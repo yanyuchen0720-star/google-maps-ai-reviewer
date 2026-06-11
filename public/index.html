@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Google 地圖 AI 評論分析儀</title>
+    <style>
+        /* 網頁基礎樣式設定 */
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; 
+            max-width: 800px; 
+            margin: 40px auto; 
+            padding: 0 20px; 
+            line-height: 1.6; 
+            color: #333;
+        }
+        h1 { color: #1a0dab; }
+        /* 輸入框樣式 */
+        input[type="text"] { 
+            width: 100%; 
+            padding: 12px; 
+            margin-top: 10px;
+            margin-bottom: 15px; 
+            box-sizing: border-box; 
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        /* 按鈕樣式 */
+        button { 
+            padding: 12px 24px; 
+            background-color: #1a73e8; 
+            color: white; 
+            border: none; 
+            border-radius: 4px;
+            cursor: pointer; 
+            font-size: 16px;
+            font-weight: bold;
+            width: 100%;
+        }
+        button:hover { background-color: #1557b0; }
+        button:disabled { background-color: #cccccc; cursor: not-allowed; }
+        /* 狀態提示文字樣式 */
+        #status-msg { margin-top: 15px; font-weight: 500; }
+        .loading { color: #f4b400; font-style: italic; }
+        .success { color: #0f9d58; }
+        .error { color: #d93025; }
+        /* 讀取出來的結果區塊 */
+        #result-box { 
+            margin-top: 30px; 
+            padding: 25px; 
+            background-color: #f8f9fa; 
+            border: 1px solid #dadce0;
+            border-radius: 8px; 
+            display: none; /* 預設隱藏，分析成功後才會顯示 */
+        }
+        /* 用來保留 Gemini 回傳的 Markdown/換行排版 */
+        pre { 
+            white-space: pre-wrap; 
+            word-wrap: break-word;
+            font-family: inherit; 
+            font-size: 16px;
+            background: #ffffff;
+            padding: 15px;
+            border-radius: 6px;
+            border: 1px solid #e8eaed;
+        }
+    </style>
+</head>
+<body>
+    <h1>🤖 Google 地圖 AI 評論分析儀</h1>
+    <p>貼上 Google 地圖店家網址，AI 將自動抓取最新 100 則評論，去蕪存菁分析出 5 大優點、5 大缺點，並給出綜合評分。</p>
+    
+    <label for="maps-url"><strong>輸入 Google 地圖店家網址：</strong></label>
+    <input type="text" id="maps-url" placeholder="請貼上 https://www.google.com/maps/... 開頭的網址">
+    
+    <button id="analyze-btn" onclick="startAnalysis()">✨ 開始分析</button>
+    
+    <p id="status-msg"></p>
+
+    <div id="result-box">
+        <h2 id="place-name" style="margin-top:0;"></h2>
+        <p style="color: #666; font-size: 0.9em; margin-bottom: 15px;">
+            📊 狀態：已成功透過 Apify 讀取 <span id="review-count" style="font-weight:bold;color:#1a73e8;">0</span> 則評論
+        </p>
+        <hr style="border: 0; border-top: 1px solid #dadce0; margin-bottom: 20px;">
+        <pre id="analysis-result"></pre>
+    </div>
+
+    <script>
+        // 當使用者點擊按鈕時，會觸發這個 JavaScript 函式
+        async function startAnalysis() {
+            const urlInput = document.getElementById('maps-url').value.trim();
+            const btn = document.getElementById('analyze-btn');
+            const statusMsg = document.getElementById('status-msg');
+            const resultBox = document.getElementById('result-box');
+
+            // 1. 檢查使用者有沒有填寫網址
+            if (!urlInput) { 
+                alert("請先輸入 Google 地圖店家網址！"); 
+                return; 
+            }
+
+            // 2. 進入「讀取中」狀態：停用按鈕、顯示提示、隱藏舊結果
+            btn.disabled = true;
+            statusMsg.className = "loading";
+            statusMsg.textContent = "🚀 正在啟動 Apify 爬蟲並呼叫 Gemini AI 分析，請耐心等候（整個過程約需 15 - 30 秒）...";
+            resultBox.style.display = "none";
+
+            try {
+                // 3. 發送 POST 請求給我們的 FastAPI 後端 (也就是部署在 Vercel 上的 /api/analyze)
+                const response = await fetch('/api/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url: urlInput }) // 將網址包裝成 JSON 傳過去
+                });
+
+                const data = await response.json();
+
+                // 4. 判斷後端回傳是否成功 (HTTP 200)
+                if (response.ok) {
+                    // 將後端傳回來的資料，塞進對應的網頁欄位中
+                    document.getElementById('place-name').textContent = `📋 ${data.place} — AI 分析結果`;
+                    document.getElementById('review-count').textContent = data.review_count;
+                    document.getElementById('analysis-result').textContent = data.analysis;
+                    
+                    // 顯示結果區塊，並更新提示文字
+                    resultBox.style.display = "block";
+                    statusMsg.className = "success";
+                    statusMsg.textContent = "✅ AI 分析完成！";
+                } else {
+                    // 如果後端回傳錯誤（例如 API Key 沒設對、或是爬蟲失敗）
+                    statusMsg.className = "error";
+                    statusMsg.textContent = `❌ 分析失敗，後端回傳錯誤：${data.detail || '未知錯誤'}`;
+                }
+            } catch (error) {
+                // 如果連網路連線都有問題（例如 Vercel 伺服器掛掉或斷線）
+                statusMsg.className = "error";
+                statusMsg.textContent = `❌ 連線失敗，請檢查網路或 Vercel 記錄：${error.message}`;
+            } finally {
+                // 5. 無論成功或失敗，最後都要把按鈕恢復，讓使用者可以查下一家
+                btn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>
